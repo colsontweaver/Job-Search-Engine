@@ -14,12 +14,13 @@ Run the following commands from the Career-Ops checkout.
 | List application records | `node tracker.mjs query` |
 | See options for recording a confirmed status change | `node set-status.mjs --help` |
 | Prepare a draft for shortlist role #1 | `node personal/prepare.mjs 1` |
+| Prepare drafts for the current shortlist | `node personal/prepare.mjs --all` |
 | Prepare a deployment baseline draft | `node personal/prepare.mjs deployment` |
 | Save the local backup | `node backup.mjs --dest ../local-backup` |
 | Query the daily task | `schtasks /Query /TN "Career Intelligence Daily Discovery"` |
-| Run the local test suite | `node --test personal/discovery.test.mjs personal/research.test.mjs` |
+| Run the local test suite | `node --test personal/discovery.test.mjs personal/research.test.mjs personal/resume-tailoring.test.mjs` |
 
-A shortlist draft command rechecks the role on the public ATS. It writes the PDF, HTML, plain-text résumé and review note to a new dated folder. The note shows the source and draft bullet order and their fact IDs. The four available draft families are deployment, product, solutions and strategy. Contact details and exact credential names await confirmation. The generator preserves an existing master CV.
+Drafting rechecks each posting and reads its current official job description when available. The generator prioritizes sourced experience bullets and skill groups for that role, selects a supported summary, and preserves employer names, job titles and dates. It writes the PDF, HTML, plain-text résumé and review note to a dated folder. A supplied Word template also produces an editable DOCX using the original layout. The batch produces a browser index. The four available draft families are deployment, product, solutions and strategy. The generator preserves an existing master CV.
 
 ## Local files
 
@@ -27,7 +28,7 @@ A shortlist draft command rechecks the role on the public ATS. It writes the PDF
 - **private/portals.yml** holds employer boards.
 - **private/config/discovery-sources.json** enables research providers and holds public search terms, the local Codex executable path when needed, and the TheirStack daily job allowance.
 - **private/data/job-leads.json** is an optional array of saved leads. Each item has an official ATS url and an optional company name.
-- **private/documents/candidate-facts.json** holds editable résumé evidence and credentials awaiting verification.
+- **private/documents/candidate-facts.json** holds editable résumé evidence, optional Word template name and credentials as reported by the candidate.
 - **private/data/applications.md** is the authoritative tracker. Unknown application dates are blank.
 - **private/data/discovery/shortlist.html** is the daily report. **latest-run.json** holds detailed coverage and verification, and **scheduled.log** holds the last scheduled run's console output.
 - **private/documents/Career_Intelligence_Playbook.md** preserves the supplied specification and research.
