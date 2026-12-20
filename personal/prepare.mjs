@@ -4,9 +4,11 @@ import { basename, join } from 'node:path';
 import { load } from 'js-yaml';
 import { fetchJdText } from '../jd-years.mjs';
 import { checkLivenessViaApi } from '../liveness-api.mjs';
+import { publish } from './local-file.mjs';
 import { findDuplicateCandidates, loadTrackerRows } from '../precheck-duplicate.mjs';
 import { getCodeRoot, getDataRoot, getProfilePath, resolveTrackerPath } from '../path-resolver.mjs';
 import { families, graduationYear, resumeText, sourceMarkdown, tailorResume } from './resume-tailoring.mjs';
+import { applyAiDraft, makeReviewContext, reviewedWording, validateAiReview } from './ai-plan.mjs';
 
 async function readJson(file) {
   return JSON.parse(await readFile(file, 'utf8'));
@@ -53,7 +55,7 @@ async function checkedPosting(job, tracker, liveCache, descriptionCache) {
   return { description: description || job.description, evidenceLabel: description ? 'Current official ATS job description' : 'Previously saved shortlist excerpt' };
 }
 
-function reviewNote(facts, draft, job, evidenceLabel) {
+function reviewNote(facts, draft, job, evidenceLabel, aiReview) {
   const note = ['# Résumé review', '', 'Family · ' + draft.family, 'Source · ' + facts.source + ' (' + facts.asOf + ')', facts.evidenceStatus, ''];
   if (job) {
     note.push('Posting · ' + job.company + ' / ' + job.title, job.url, '',
@@ -62,6 +64,10 @@ function reviewNote(facts, draft, job, evidenceLabel) {
       '## Application checks', '', ...(job.gaps ?? []).map((gap) => '- ' + gap),
       '- Confirm application questions, eligibility and availability before submitting.', '');
   }
+  if (aiReview) {
+    note.push('## AI assessment', '', 'Priority · ' + aiReview.priority + ' · ' + aiReview.score + '/100',
+      aiReview.reason, 'Check · ' + aiReview.gap, 'Posting evidence · ' + aiReview.postingQuote, '');
+  }
   note.push('## Changes and supporting facts', '', 'Summary · ' + draft.summary.text,
     'Summary evidence · ' + (draft.summary.facts.join(', ') || 'Baseline summary'), '',
     'Skills order · ' + draft.skills.map(({ id }) => id).join(', '), '');
@@ -69,15 +75,24 @@ function reviewNote(facts, draft, job, evidenceLabel) {
     note.push('### ' + role.company + ' / ' + role.role, '',
       '- Source order · ' + role.sourceIds.join(', '),
       '- Draft order · ' + role.bullets.map(({ id }) => id).join(', '),
-      ...role.bullets.map(({ id, wording, signals }) => '- ' + id + ' · ' + wording +
+      ...role.bullets.map(({ id, wording, signals, aiRewriteReviewed }) => '- ' + id + ' · ' + wording + (aiRewriteReviewed ? ' [Reviewed rewrite]' : '') +
         (signals.length ? ' [Posting signals: ' + signals.join(', ') + ']' : '')), '');
+  }
+  if (draft.aiSuggestions?.length) {
+    const source = new Map(facts.roles.flatMap(({ bullets }) => bullets.map(([id, wording]) => [id, wording])));
+    note.push('## Optional AI rewrites for review', '', 'The Word and PDF drafts use approved source wording. Compare suggestions with the exact source before adopting a rewrite.', '');
+    for (const suggestion of draft.aiSuggestions) {
+      note.push('- Suggested · ' + suggestion.text.replace(/[\r\n]+/g, ' '),
+        '  Source ' + suggestion.factId + ' · ' + source.get(suggestion.factId), '');
+    }
   }
   note.push('Review disclosures, credential names and contact details before sending. Application submission and messaging are manual.', '');
   return note.join('\n');
 }
 
-async function writeDraft({ root, out, candidate, facts, job, checked, family }) {
-  const draft = tailorResume(facts, job, checked?.description, family);
+async function writeDraft({ root, out, candidate, facts, job, checked, family, aiPlan, aiReview, approved }) {
+  const baseline = tailorResume(facts, job, checked?.description, family);
+  const draft = aiPlan ? applyAiDraft(baseline, aiPlan, facts, approved) : baseline;
   const experience = draft.roles.map(({ company, role, dates, bullets }) => ({
     company, role, dates, bullets: bullets.map(({ wording }) => wording),
   }));
@@ -95,7 +110,7 @@ async function writeDraft({ root, out, candidate, facts, job, checked, family })
   const pdf = join(out, 'resume-review-draft.pdf');
   await writeFile(input, JSON.stringify(payload, null, 2) + '\n', 'utf8');
   await writeFile(join(out, 'resume.txt'), resumeText(candidate, draft, facts) + '\n', 'utf8');
-  await writeFile(join(out, 'review.md'), reviewNote(facts, draft, job, checked?.evidenceLabel), 'utf8');
+  await writeFile(join(out, 'review.md'), reviewNote(facts, draft, job, checked?.evidenceLabel, aiReview), 'utf8');
   if (facts.template) {
     if (basename(facts.template) !== facts.template) throw new Error('The résumé template must be a file under private/documents.');
     await renderWord(join(root, 'documents', facts.template), join(out, 'resume-review-draft.docx'), candidate, draft);
@@ -140,8 +155,8 @@ async function main() {
   const [requested, override, ...extra] = process.argv.slice(2);
   const number = /^\d+$/.test(requested || '') ? Number(requested) : null;
   if (extra.length || (override && number === null) ||
-      (requested && requested !== '--all' && number === null && !families.includes(requested))) {
-    throw new Error('Usage: node personal/prepare.mjs [deployment|product|solutions|strategy|SHORTLIST_NUMBER [family]|--all]');
+      (requested && !['--all', '--ai'].includes(requested) && number === null && !families.includes(requested))) {
+    throw new Error('Usage: node personal/prepare.mjs [deployment|product|solutions|strategy|SHORTLIST_NUMBER [family]|--all|--ai]');
   }
   if (override && !families.includes(override)) throw new Error('Choose deployment, product, solutions or strategy.');
   await writeFile(join(root, 'cv.md'), sourceMarkdown(candidate, facts), { encoding: 'utf8', flag: 'wx' }).catch((error) => {
@@ -150,7 +165,7 @@ async function main() {
 
   const stamp = new Date().toISOString().replace(/[:.]/g, '-');
   const drafts = join(root, 'output', 'review-drafts');
-  if (number === null && requested !== '--all') {
+  if (number === null && !['--all', '--ai'].includes(requested)) {
     const pdf = await writeDraft({
       root, out: join(drafts, stamp + '-' + (requested ?? 'deployment')), candidate, facts, family: requested ?? 'deployment',
     });
@@ -161,17 +176,28 @@ async function main() {
   const latest = await readJson(join(root, 'data', 'discovery', 'latest-run.json'));
   const tracker = loadTrackerRows(resolveTrackerPath(root));
   if (!tracker) throw new Error('The application tracker is unavailable.');
-  const selected = number === null
-    ? latest.jobs.map((job, index) => ({ job, number: index + 1 }))
-    : [{ job: latest.jobs[number - 1], number }];
+  let ai;
+  let savedReview;
+  if (requested === '--ai') {
+    const saved = await readJson(join(root, 'data', 'discovery', 'ai-review.json'));
+    savedReview = saved;
+    const context = makeReviewContext(latest, facts, profile);
+    if (saved.signature !== context.signature) throw new Error('The shortlist or candidate evidence changed. Run the AI review again.');
+    ai = validateAiReview(saved, context);
+  }
+  const selected = ai
+    ? ai.drafts.map((plan) => ({ job: latest.jobs[plan.job - 1], number: plan.job, plan, review: ai.rankings.find((row) => row.job === plan.job) }))
+    : number === null
+      ? latest.jobs.map((job, index) => ({ job, number: index + 1 }))
+      : [{ job: latest.jobs[number - 1], number }];
   if (!selected.length || selected.some(({ job }) => !job)) throw new Error('No matching roles in the current shortlist.');
   const liveCache = new Map();
   const descriptionCache = new Map();
-  const batch = requested === '--all' ? join(drafts, stamp + '-shortlist') : drafts;
+  const batch = number === null ? join(drafts, stamp + (ai ? '-ai-shortlist' : '-shortlist')) : drafts;
   await mkdir(batch, { recursive: true });
   const results = [];
   let failures = 0;
-  for (const { job, number: index } of selected) {
+  for (const { job, number: index, plan, review } of selected) {
     const checked = await checkedPosting(job, tracker, liveCache, descriptionCache);
     const label = job.company + ' / ' + job.title;
     if (checked.skipped) {
@@ -181,7 +207,7 @@ async function main() {
     }
     const folder = (number === null ? String(index).padStart(2, '0') : stamp) + '-' + safeBasename(label);
     try {
-      const pdf = await writeDraft({ root, out: join(batch, folder), candidate, facts, job, checked, family: override });
+      const pdf = await writeDraft({ root, out: join(batch, folder), candidate, facts, job, checked, family: override, aiPlan: plan, aiReview: review, approved: plan ? reviewedWording(savedReview, plan) : undefined });
       console.log(pdf);
       results.push({ label, folder, word: Boolean(facts.template) });
     } catch (error) {
@@ -191,8 +217,14 @@ async function main() {
       console.error(label + ': ' + error.message);
     }
   }
-  if (requested === '--all') {
+  if (number === null) {
     await writeFile(join(batch, 'index.html'), renderBatchIndex(latest.checkedAt, results), 'utf8');
+    if (ai) {
+      await publish(join(root, 'data', 'discovery', 'ai-drafts.json'), JSON.stringify({
+        signature: savedReview.signature, reviewedAt: savedReview.reviewedAt, folder: basename(batch),
+        count: results.filter((result) => !result.message).length,
+      }) + '\n');
+    }
     console.log(join(batch, 'index.html'));
   }
   if (failures) process.exitCode = 1;
