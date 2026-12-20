@@ -1,6 +1,6 @@
 # Career Intelligence on Windows
 
-This installation uses Career-Ops for public ATS providers, application tracking, evidence checks and PDF rendering. A local workflow runs a bounded public-board scan and writes a static shortlist. The installed workflow performs no application submissions or messaging and requires no model provider.
+This installation uses Career-Ops for public ATS providers, application tracking, evidence checks and PDF rendering. A local workflow combines employer-board APIs with research MCP servers and writes a static shortlist. The installed workflow performs no application submissions or messaging and requires no model provider.
 
 ## Daily use
 
@@ -17,7 +17,7 @@ Run the following commands from the Career-Ops checkout.
 | Prepare a deployment baseline draft | `node personal/prepare.mjs deployment` |
 | Save the local backup | `node backup.mjs --dest ../local-backup` |
 | Query the daily task | `schtasks /Query /TN "Career Intelligence Daily Discovery"` |
-| Run the local test suite | `node --test personal/discovery.test.mjs` |
+| Run the local test suite | `node --test personal/discovery.test.mjs personal/research.test.mjs` |
 
 A shortlist draft command rechecks the role on the public ATS. It writes the PDF, HTML, plain-text résumé and review note to a new dated folder. The note shows the source and draft bullet order and their fact IDs. The four available draft families are deployment, product, solutions and strategy. Contact details and exact credential names await confirmation. The generator preserves an existing master CV.
 
@@ -25,18 +25,36 @@ A shortlist draft command rechecks the role on the public ATS. It writes the PDF
 
 - **private/config/profile.yml** holds ranking targets and candidate identity.
 - **private/portals.yml** holds employer boards.
+- **private/config/discovery-sources.json** enables research providers and holds public search terms, the local Codex executable path when needed, and the TheirStack daily job allowance.
+- **private/data/job-leads.json** is an optional array of saved leads. Each item has an official ATS url and an optional company name.
 - **private/documents/candidate-facts.json** holds editable résumé evidence and credentials awaiting verification.
 - **private/data/applications.md** is the authoritative tracker. Unknown application dates are blank.
 - **private/data/discovery/shortlist.html** is the daily report. **latest-run.json** holds detailed coverage and verification, and **scheduled.log** holds the last scheduled run's console output.
 - **private/documents/Career_Intelligence_Playbook.md** preserves the supplied specification and research.
 - **local-backup** is the local backup. Restore into a separate folder and compare files before changing the live data root.
 
-Public posting data flows through the upstream ATS adapters, tracker deduplication, evidence scoring and exact-posting liveness verification. The report escapes external text and loads no remote assets. Drafts use the local evidence file and Career-Ops’ renderer. The owner reviews and manually submits any application.
+Public posting data flows through the upstream ATS adapters, tracker deduplication, evidence scoring and exact-posting liveness verification. Research search results are used as leads. The verified title, duties, location and other job evidence come from the official ATS record. The report escapes external text and loads no remote assets. Drafts use the local evidence file and Career-Ops’ renderer. The owner reviews and manually submits any application.
+
+## Connected sources
+
+Set up the desired named MCP servers in Codex. Copy **discovery-sources.example.json** to the private config folder as **discovery-sources.json**. Use **codex_path** if the scheduled account cannot find the Codex executable on its PATH. The private file contains switches and role keywords only. Sign-ins stay in Codex.
+
+| Source | Use in the shortlist |
+| --- | --- |
+| Ashby, Greenhouse and Lever | Direct employer-board APIs and exact posting verification. |
+| Headcount Labs | Public US remote and coastal-state job searches using the keyless MCP. |
+| Exa | Public search for employer ATS links using the keyless MCP. |
+| TheirStack | Sign in through Codex OAuth. The job search checks the remaining credit balance and requests up to the configured daily cap of five records. |
+| Firecrawl | Use the authenticated MCP if keyless access is unavailable. The daily query runs in the flat-price instant search mode and returns at most eight leads. |
+
+The scheduled task calls only the named MCP search tools, plus the TheirStack credit balance check. It runs without a model turn. TheirStack and Firecrawl each reserve a daily request slot before searching. Results are cached for the UTC day. A manual refresh rechecks the ATS boards and uses that day's cached research. The report shows provider outages and counts for links found, matched to official ATS records, added beyond the existing watchlist and shown. Provider outages leave direct discovery available.
+
+The search request contains public role keywords and geographic criteria. Candidate facts, résumés and application records stay in the private workspace and are evaluated locally. Direct employer boards remain the source for job details.
 
 ## Setup record and limits
 
 - Career-Ops core is MIT-licensed and pinned to 494a5b645a7c1d624fd80f003126aeab1f3c573b on the local personal-setup branch. Node v24.13.0 and npm 11.6.2 were already installed. Dependencies were installed with lifecycle scripts disabled. Chromium was installed explicitly for PDF rendering and npm audit reported zero known vulnerabilities for the installed dependencies.
 - JobOps at 606062d54b736fbe4e7c4043143d7bf25201744b was reviewed as a fallback. Its Docker stack and AGPL/Commons Clause license add overhead for this setup. Career-Ops’ providers, tracker and export passed the trial. The static report provides the day-to-day review interface.
 - Scoring is rule-based. Growth, marketability and fit use posting signals. Employer durability, unpublished compensation and uncertain residence eligibility remain unknown. Unavailable and partial board responses are listed in the report.
-- The installed workflow uses no paid APIs or subscriptions. The optional web app, shared index, email integration, hosted AI and automatic outreach are outside the installed workflow.
+- The workflow uses public endpoints and included provider allowances. The optional web app, shared index, email integration, hosted AI and automatic outreach are outside the installed workflow.
 - Synthetic tracker and PDF tests ran before personal draft generation. The scheduled task completed a live run, and the local tracker contains 13 user-reported records. The role-specific résumé run produced a one-page PDF, review note and supporting facts. The final draft passed native strict fact checking and fits on one US Letter page. PDF text extractors can introduce spaces in some words. Use the plain-text copy for text fields. Verify the credential names and contact details against a current résumé or credential record before sending.

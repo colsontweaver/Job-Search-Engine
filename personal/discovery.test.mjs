@@ -70,11 +70,14 @@ test('rendered posting content stays text and displays source limitations', () =
   const html = renderReport({
     checkedAt: '2026-12-19', excluded: 1, tracker: [prior],
     boards: [{ name: 'Example & Co', error: 'Timeout' }],
-    jobs: [{ ...check(), title: '<script>bad</script>', verification: 'Published posting' }],
+    research: [{ name: 'exa', leads: 2, matched: 1, added: 1, shortlisted: 1 }],
+    jobs: [{ ...check(), title: '<script>bad</script>', verification: 'Published posting', discoverySources: ['exa'] }],
   });
   assert.doesNotMatch(html, /<script>/);
   assert.match(html, /&lt;script&gt;bad/);
   assert.match(html, /Example &amp; Co/);
   assert.match(html, /Published posting/);
+  assert.match(html, /Research source coverage/);
+  assert.match(html, /Found by Exa/);
   assert.match(html, /Application tracker \(1\)/);
 });
