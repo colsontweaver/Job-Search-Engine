@@ -27,7 +27,8 @@ export const reviewSchema = objectSchema({
 });
 
 export function makeReviewContext(run, facts, profile) {
-  const scope = configuredMarkets(profile.career_intelligence.allowedMarkets).map(({ key }) => key).sort().join(',');
+  const allowedMarkets = configuredMarkets(profile.career_intelligence.allowedMarkets);
+  const scope = allowedMarkets.map(({ key }) => key).sort().join(',');
   const savedScope = (run.marketScope ?? []).map(({ key }) => key).sort().join(',');
   if (scope !== savedScope) throw new Error('Refresh the shortlist for the current locations before running AI review.');
   const roles = facts.roles.map(({ id, role, dates, bullets }) => ({
@@ -44,6 +45,7 @@ export function makeReviewContext(run, facts, profile) {
     education: facts.education.map(({ title }) => safeText(title, 180)),
     preferredAreas: (profile.career_intelligence.preferredAreas ?? []).map((item) => safeText(item, 50)),
     consideredAreas: (profile.career_intelligence.consideredAreas ?? []).map((item) => safeText(item, 50)),
+    ...(allowedMarkets.length ? { eligibleWorkLocations: allowedMarkets.map(({ label }) => label) } : {}),
     idealBase: profile.career_intelligence.idealBase,
     exceptionalBase: profile.career_intelligence.exceptionalBase,
   };
@@ -51,6 +53,7 @@ export function makeReviewContext(run, facts, profile) {
     number: index + 1, company: safeText(job.company, 120), title: safeText(job.title, 180),
     location: safeText(job.location, 450), basePay: safeText(job.dimensionScores?.['Base pay']?.evidence, 300),
     baseline: job.score, coverage: job.coverage,
+    ...(job.verifiedRemote ? { verifiedWorkModel: 'Fully remote within the allowed U.S. geography' } : {}),
     posting: safeText(guardPosting(String(job.description ?? '').slice(0, 12_000), 'text').clean, 9500),
   }));
   if (!jobs.length || !roles.length) throw new Error('A verified shortlist and candidate evidence are required.');

@@ -71,6 +71,35 @@ test('requested markets require a specific matching work location', () => {
   assert.match(conflicting.travel, /across Europe/);
 });
 
+test('fully remote requires explicit eligibility and screens out regular office work', () => {
+  const choose = (overrides) => assess({ ...job, location: 'Remote (US)', description, ...overrides },
+    { ...targets, allowedMarkets: ['florida', 'charlotte', 'charleston', 'us-remote'] }, []);
+  assert.equal(choose({}).verifiedRemote, true);
+  assert.equal(choose({ location: 'United States', workplaceType: 'remote' }).verifiedRemote, true);
+  assert.equal(choose({ location: 'Remote', country: 'US' }).verifiedRemote, true);
+  assert.equal(choose({ description: description + ' Applicants must be based in the United States.' }).verifiedRemote, true);
+  assert.equal(choose({ location: 'Miami, FL', workplaceType: 'remote' }).verifiedRemote, true);
+  assert.equal(choose({ description: description + ' Occasional team events and up to 10% travel.' }).verifiedRemote, true);
+  for (const overrides of [
+    { location: 'Remote' },
+    { location: 'Remote (Canada)' },
+    { location: 'Remote – California' },
+    { location: 'Remote (US) excluding Florida' },
+    { location: 'United States' },
+    { workplaceType: 'hybrid' },
+    { description: description + ' Candidates are expected to work on-site in New York.' },
+    { description: description + ' Work Location: This is a hybrid role, requiring candidates to work onsite at our New York office three (3) days per week.' },
+    { description: description + ' Expect regular travel for customer onsites.' },
+    { description: description + ' This is a fully in-office role five days per week.' },
+    { description: description + ' Only available in select states.' },
+    { description: description + ' We cannot hire in Florida or North Carolina.' },
+    { description: description + ' Expect 30–50% travel to customer locations.' },
+  ]) assert.equal(choose(overrides).excluded, 'Outside the requested locations', JSON.stringify(overrides));
+  const localHybrid = choose({ location: 'Charlotte, NC', workplaceType: 'hybrid' });
+  assert.equal(localHybrid.verifiedRemote, false);
+  assert.equal(localHybrid.marketMatches[0].key, 'charlotte');
+});
+
 test('verification distinguishes active, closed, uncertain, and unavailable postings', async () => {
   const basics = check();
   const endings = ['closed', 'uncertain', 'error', 'open'];

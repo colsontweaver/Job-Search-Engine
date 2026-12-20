@@ -26,7 +26,8 @@ export function renderReport({ checkedAt, boards, jobs, excluded, tracker, resea
     '<p class="muted">' + escaped(j.location) + ' · ' + escaped(j.workplace) + ' · ' + escaped(j.family) +
     (j.posted ? ' · Posted ' + escaped(j.posted) : ' · Posted date unknown') + '</p>' +
     (j.discoverySources?.length ? '<p class="muted">Found by ' + escaped(j.discoverySources.map((name) => providerNames[name] ?? name).join(', ')) + '</p>' : '') +
-    (j.marketMatches?.length ? '<p class="location-note">Posted location · ' + escaped(j.marketMatches.map(({ place }) => place).join(' · ')) + '</p>' : '') +
+    (j.marketMatches?.length ? '<p class="location-note">' + (j.verifiedRemote ? 'Fully remote · ' : 'Posted location · ') +
+      escaped(j.marketMatches.filter(({ key }) => !j.verifiedRemote || key === 'us-remote').map(({ place }) => place).join(' · ')) + '</p>' : '') +
     '<p>' + escaped(j.dimensionScores['Base pay'].evidence) + '</p>' +
     (j.gaps.length ? '<ul>' + j.gaps.map((gap) => '<li>' + escaped(gap) + '</li>').join('') + '</ul>' : '') +
     '<details><summary>Scoring and posting evidence</summary>' +

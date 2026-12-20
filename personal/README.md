@@ -26,7 +26,7 @@ Drafting rechecks each posting and reads its current official job description wh
 
 ## Location and scoring
 
-Set `career_intelligence.allowedMarkets` in the private profile to enforce a geographic shortlist. Supported keys are `florida`, `charlotte`, and `charleston`. The location needs to appear as an eligible work location in the employer posting. Generic nationwide remote listings require an explicit match. The report lists scored dimensions, points earned, evidence coverage and qualification checks. Unknown dimensions remain unscored.
+Set `career_intelligence.allowedMarkets` in the private profile to enforce a geographic shortlist. Supported keys are `florida`, `charlotte`, `charleston`, and `us-remote`. The `us-remote` option requires an explicit U.S. remote work location or a qualifying local location with remote status. Hybrid schedules, recurring office attendance and substantial stated travel stay out of the fully remote category. Restricted postal locations require evidence that the posted location qualifies. The report lists scored dimensions, points earned, evidence coverage and qualification checks. Unknown dimensions remain unscored.
 
 ## AI job review
 

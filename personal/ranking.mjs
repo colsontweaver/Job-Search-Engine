@@ -107,7 +107,7 @@ export function assess(job, targets, tracker, allowed = configuredMarkets(target
     duplicates.length > 0 && 'Possible overlap with tracker #'+duplicates[0].num+' ('+duplicates[0].role+'). Confirm the requisition.',
     (excerpt(text, /\b(?:fluency in|fluent in|native (?:speaker|level)|bilingual|professional proficiency)\b/i) || /\b(?:spanish|portuguese|japanese|german|french)[ -]speaking\b/i.test(job.title)) && 'Confirm any language requirement before applying.',
     residency && 'Review the posting’s residency, authorization or clearance language.',
-    remote && 'Confirm eligibility from the intended state before applying.',
+    remote && !marketMatches.some(({ key }) => key === 'us-remote') && 'Confirm work-from-home eligibility from the intended state and check in-person expectations.',
     education && 'Check whether education is required or accepts equivalent experience.',
     travelConflict ? 'Confirm the actual travel region. The posting names a region outside the local search area.'
       : travel && 'Confirm the travel and on-site commitments.',
@@ -148,6 +148,7 @@ export function assess(job, targets, tracker, allowed = configuredMarkets(target
     locationPreference, substanceAdjustment, priority, score, coverage, category, family: family || 'Adjacent by responsibilities',
     posted: job.postedAt ? new Date(job.postedAt).toISOString().slice(0, 10) : null,
     experience, residency, education, travel, compensationText, gaps, evidence, dimensionScores, marketMatches,
+    verifiedRemote: marketMatches.some(({ key }) => key === 'us-remote'),
     description: clip(plain(text), 9500), department: plain(job.department), team: plain(job.team),
   };
 }

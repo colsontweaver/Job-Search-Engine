@@ -58,15 +58,18 @@ function termsFor(config) {
 
 async function search(client, name, config, terms, markets, checkCap) {
   const titleQuery = terms.map((term) => '"' + term + '"').join(' OR ');
-  const scope = markets.length ? markets.map(({ label }) => '"' + label + '"').join(' OR ') : 'United States US Remote';
+  const localMarkets = markets.filter(({ state }) => Boolean(state));
+  const includeRemote = !markets.length || markets.some(({ key }) => key === 'us-remote');
+  const searchLocations = [...localMarkets.map(({ label }) => '"' + label + '"'), ...(includeRemote ? ['"fully remote" "United States"'] : [])];
+  const scope = searchLocations.join(' OR ');
   const query = '(' + titleQuery + ') jobs in (' + scope + ')';
-  const searchObjective = markets.length ? objective + ' Return jobs with a posted work location in ' + markets.map(({ label }) => label).join(' or ') + '.' : objective;
+  const searchObjective = objective + (localMarkets.length ? ' Include jobs based in ' + localMarkets.map(({ label }) => label).join(' or ') + '.' : '') +
+    (includeRemote ? ' Include fully remote jobs that can be done from the United States without recurring office attendance.' : '');
   switch (name) {
     case 'headcountlabs': {
       const common = { title_advanced: titleQuery, country: 'US', has_application_url: true };
-      const groups = markets.length
-        ? [...new Set(markets.map(({ state }) => state))].map((state) => ({ filters: { ...common, state }, limit: 10 }))
-        : [{ filters: { ...common, work_arrangement: 'remote' }, limit: 10 }];
+      const groups = [...new Set(localMarkets.map(({ state }) => state))].map((state) => ({ filters: { ...common, state }, limit: 10 }));
+      if (includeRemote) groups.unshift({ filters: { ...common, work_arrangement: 'remote' }, limit: 10 });
       const results = await Promise.allSettled(groups.map(async (group) =>
         extractLeads(name, await client.call(name, 'search_jobs', { ...group, view: 'compact', sort: 'updated' }))));
       const okay = results.filter((item) => item.status === 'fulfilled');
@@ -85,7 +88,8 @@ async function search(client, name, config, terms, markets, checkCap) {
       await checkCap();
       return { leads: extractLeads(name, await client.call(name, 'search_jobs', {
         job_title_or: terms, job_country_code_or: ['US'],
-        ...(markets.length ? { job_location_or: markets.map(({ theirStackId }) => ({ id: theirStackId })) } : { workplace_types_or: ['remote', 'hybrid'] }),
+        ...(localMarkets.length ? { job_location_or: localMarkets.map(({ theirStackId }) => ({ id: theirStackId })) }
+          : { workplace_types_or: markets.length ? ['remote'] : ['remote', 'hybrid'] }),
         posted_at_max_age_days: 45, is_closed: false, limit,
         url_domain_or: ['ashbyhq.com', 'greenhouse.io', 'lever.co'],
       })) };
