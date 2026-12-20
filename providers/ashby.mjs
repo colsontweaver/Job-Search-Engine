@@ -62,8 +62,11 @@ const INTERVAL_TO_PERIOD = {
   '1 YEAR': 'year',
 };
 
+const totalPay = /\b(?:OTE|on[-\s]+target earnings|total (?:cash )?compensation)\b/i;
+const basePayLabel = /\bbase (?:salary|pay|compensation)\b/i;
+
 /**
- * Parse compensation data from Ashby job object.
+ * Parse base compensation data from Ashby job object.
  * Returns structured salary object with min, max, and currency,
  * or null if no valid compensation data exists.
  *
@@ -75,8 +78,8 @@ const INTERVAL_TO_PERIOD = {
  *     minValue, maxValue, currencyCode, summary
  *   }
  *
- * The salary component is the one with min/max; `EquityPercentage` and bonus
- * components carry `summary` text instead and must not be read as a range.
+ * Salary-tier labels distinguish base salary from on-target earnings. Ashby
+ * can assign both amounts the Salary component type.
  * The flat shape is still accepted because the existing fixtures and any
  * hand-built job object use it.
  *
@@ -99,15 +102,15 @@ export function parseCompensation(job) {
   let source = comp;
   let nested = false;
   /** @type {any[]} */
-  const components = (Array.isArray(comp.compensationTiers) ? comp.compensationTiers : [])
-    .flatMap((tier) => (Array.isArray(tier?.components) ? tier.components : []));
+  const tiers = Array.isArray(comp.compensationTiers) ? comp.compensationTiers : [];
+  const components = tiers.flatMap((tier) => (Array.isArray(tier?.components) ? tier.components : [])
+    .map((component) => ({ component, tierLabel: (tier.title ?? '') + ' ' + (tier.tierSummary ?? '') })));
   if (components.length) {
-    // Only a Salary component carries the role's range. An EquityPercentage or
-    // bonus component may still hold a number, and reading it as salary would
-    // report a percentage or a one-off as an annual figure.
-    const salaryComponents = components.filter(
-      (c) => typeof c?.compensationType === 'string' && c.compensationType.toLowerCase() === 'salary',
-    );
+    const salaryComponents = components.filter(({ component, tierLabel }) =>
+      typeof component?.compensationType === 'string' && component.compensationType.toLowerCase() === 'salary' &&
+      !totalPay.test(component.summary ?? '') &&
+      (basePayLabel.test(component.summary ?? '') || !totalPay.test(tierLabel)),
+    ).map(({ component }) => component);
     if (!salaryComponents.length) return null;
     const withRange = salaryComponents.filter(
       (c) => normalizeNum(c?.minValue) != null || normalizeNum(c?.maxValue) != null,
@@ -144,6 +147,8 @@ export function parseCompensation(job) {
       return span > bestSpan ? c : best;
     }, candidates[0]);
     nested = true;
+  } else if ([comp.summary, comp.compensationTierSummary, ...tiers.map((tier) => tier?.tierSummary)].some((label) => totalPay.test(label ?? ''))) {
+    return null;
   }
 
   // A component states its own interval, so a nested component with none is not
@@ -659,6 +664,11 @@ export default {
         // content_filter / visa_filter.
         description: typeof j.descriptionPlain === 'string' ? j.descriptionPlain : '',
         salary: parseCompensation(j),
+        ...(Array.isArray(j.compensation?.compensationTiers) ? {
+          variablePayTiers: j.compensation.compensationTiers
+            .filter((tier) => typeof tier?.tierSummary === 'string' && totalPay.test(tier.tierSummary))
+            .map(({ title, tierSummary }) => [title, tierSummary].filter(Boolean).join(' · ')),
+        } : {}),
         postedAt: toEpochMs(j.publishedAt),
         ...workplaceField(j.workplaceType),
         // "FullTime" | "PartTime" | "Intern" | "Contract" | "Temporary".

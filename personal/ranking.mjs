@@ -126,7 +126,7 @@ export function assess(job, targets, tracker, allowed = configuredMarkets(target
     : fit === 2 ? 'The role has a seniority, commercial ownership, or engineering-depth signal to verify.'
       : fit === 5 ? 'Primary role with implementation and discovery or adoption evidence.'
         : fit === 4 ? 'The title matches a primary or adjacent role family.' : 'Selective or adjacent responsibilities warrant a closer review.';
-  const compensationText = excerpt(text, /\b(?:on[- ]target earnings|ote|base (?:pay|salary|compensation)|compensation range|equity grant|annual bonus)\b/i);
+  const compensationText = job.variablePayTiers?.length ? job.variablePayTiers.map(plain).join(' | ') : excerpt(text, /\b(?:on[- ]target earnings|ote|base (?:pay|salary|compensation)|compensation range|equity grant|annual bonus)\b/i);
   const dimensionScores = {
     Growth: dimension(text ? Math.min(5, 1 + coreSignals) : null, coreSignals ? coreSignals + ' of 5 responsibility signals. ' + growthHits.join(' · ') + '.' : 'No responsibility-breadth signal established.'),
     'Base pay': basePay(job.salary, targets),

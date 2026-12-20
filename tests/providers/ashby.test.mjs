@@ -185,6 +185,22 @@ try {
     fail(`parseCompensation(2 WEEK) = ${JSON.stringify(biweekly)}`);
   }
 
+  const salaryComponent = (summary, minValue, maxValue) =>
+    ({ compensationType: 'Salary', summary, minValue, maxValue, interval: '1 YEAR', currencyCode: 'USD' });
+  const variableTier = { title: 'Nationwide', tierSummary: 'Total OTE $150K – $220K',
+    components: [salaryComponent('Total OTE $150K – $220K', 150000, 220000)] };
+  const parseTier = (...compensationTiers) => parseCompensation({ compensation: { compensationTiers } });
+  if (parseTier(variableTier) === null && parseTier({
+    ...variableTier, components: [salaryComponent('$150K – $220K', 150000, 220000)],
+  }) === null) pass('Ashby on-target earnings tiers never populate the base salary');
+  else fail('An on-target earnings range was reported as base pay');
+
+  const separateBase = parseTier({
+    ...variableTier, components: [...variableTier.components, salaryComponent('Base Salary $110K – $135K', 110000, 135000)],
+  });
+  if (separateBase?.min === 110000 && separateBase?.max === 135000) pass('An explicitly labelled base band survives alongside on-target earnings');
+  else fail('The explicit base range was discarded or replaced by the variable compensation range');
+
   // fetch() — request shape and normalization from the real posting-api
   // payload: { jobs: [{ title, jobUrl, location, secondaryLocations, publishedAt, compensation }] }.
   const sample = {
