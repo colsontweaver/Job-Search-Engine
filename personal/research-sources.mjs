@@ -56,17 +56,17 @@ function termsFor(config) {
   return terms.length ? terms : fallbackTerms;
 }
 
-async function search(client, name, config, terms, checkCap) {
+async function search(client, name, config, terms, markets, checkCap) {
   const titleQuery = terms.map((term) => '"' + term + '"').join(' OR ');
-  const query = '(' + titleQuery + ') jobs in the United States US Remote Miami Charleston Tampa';
+  const scope = markets.length ? markets.map(({ label }) => '"' + label + '"').join(' OR ') : 'United States US Remote';
+  const query = '(' + titleQuery + ') jobs in (' + scope + ')';
+  const searchObjective = markets.length ? objective + ' Return jobs with a posted work location in ' + markets.map(({ label }) => label).join(' or ') + '.' : objective;
   switch (name) {
     case 'headcountlabs': {
       const common = { title_advanced: titleQuery, country: 'US', has_application_url: true };
-      const groups = [
-        { filters: { ...common, work_arrangement: 'remote' }, limit: 10 },
-        { filters: { ...common, state: 'FL' }, limit: 5 },
-        { filters: { ...common, state: 'SC' }, limit: 5 },
-      ];
+      const groups = markets.length
+        ? [...new Set(markets.map(({ state }) => state))].map((state) => ({ filters: { ...common, state }, limit: 10 }))
+        : [{ filters: { ...common, work_arrangement: 'remote' }, limit: 10 }];
       const results = await Promise.allSettled(groups.map(async (group) =>
         extractLeads(name, await client.call(name, 'search_jobs', { ...group, view: 'compact', sort: 'updated' }))));
       const okay = results.filter((item) => item.status === 'fulfilled');
@@ -75,7 +75,7 @@ async function search(client, name, config, terms, checkCap) {
     }
     case 'exa':
       return { leads: extractLeads(name, await client.call(name, 'web_search_exa', {
-        query: query + ' on Ashby, Greenhouse or Lever', objective, numResults: 8,
+        query: query + ' on Ashby, Greenhouse or Lever', objective: searchObjective, numResults: 8,
       })) };
     case 'theirstack': {
       const balance = resultPayload(await client.call(name, 'get_credit_balance', {}));
@@ -84,7 +84,8 @@ async function search(client, name, config, terms, checkCap) {
       if (!Number.isFinite(limit) || limit < 1) return { leads: [], status: 'No credits available within the daily limit.' };
       await checkCap();
       return { leads: extractLeads(name, await client.call(name, 'search_jobs', {
-        job_title_or: terms, job_country_code_or: ['US'], workplace_types_or: ['remote', 'hybrid'],
+        job_title_or: terms, job_country_code_or: ['US'],
+        ...(markets.length ? { job_location_or: markets.map(({ theirStackId }) => ({ id: theirStackId })) } : { workplace_types_or: ['remote', 'hybrid'] }),
         posted_at_max_age_days: 45, is_closed: false, limit,
         url_domain_or: ['ashbyhq.com', 'greenhouse.io', 'lever.co'],
       })) };
@@ -92,14 +93,14 @@ async function search(client, name, config, terms, checkCap) {
     case 'firecrawl':
       await checkCap();
       return { leads: extractLeads(name, await client.call(name, 'firecrawl_search', {
-        query: '"' + terms[0] + '"' + ' AI jobs site:jobs.ashbyhq.com',
-        objective, limit: 8, lane: 'instant', sources: ['web'], domainTools: false,
+        query,
+        objective: searchObjective, limit: 8, lane: 'instant', sources: ['web'], domainTools: false,
         includeDomains: Object.values(atsHosts).flat(),
       })) };
   }
 }
 
-export async function researchSources(config, { root, output, cwd, connect = openMcpClient }) {
+export async function researchSources(config, { root, output, cwd, markets = [], connect = openMcpClient }) {
   const enabled = Object.keys(endpoints).filter((name) => config?.providers?.[name] === true);
   const manual = await readOptionalJson(join(root, 'data', 'job-leads.json'), []);
   const saved = Array.isArray(manual) ? manual.slice(0, 100).filter((item) => officialPosting(item?.url)) : [];
@@ -108,8 +109,17 @@ export async function researchSources(config, { root, output, cwd, connect = ope
 
   const day = new Date().toISOString().slice(0, 10);
   const cacheFile = join(output, 'research-cache.json');
-  const cache = await readOptionalJson(cacheFile, { day, results: {}, attempted: [] });
-  const today = cache.day === day ? cache : { day, results: {}, attempted: [] };
+  const scope = markets.map(({ key }) => key).sort().join(',');
+  const cache = await readOptionalJson(cacheFile, { day, scope, results: {}, attempted: [] });
+  const today = cache.day === day && (cache.scope ?? '') === scope ? cache : {
+    day, scope, results: {}, attempted: cache.day === day ? cache.attempted : [],
+  };
+  // Preserve the metered request budget when preferences change during the current UTC day.
+  if (cache.day === day && (cache.scope ?? '') !== scope) {
+    for (const name of today.attempted) {
+      if (cache.results[name]) today.results[name] = { ...cache.results[name], status: 'Cached before the location change; current locations still verified.' };
+    }
+  }
   const writeCache = () => publish(cacheFile, JSON.stringify(today, null, 2) + '\n');
   const updates = enabled.filter((name) => !today.results[name] && !today.attempted.includes(name));
   const report = new Map();
@@ -145,7 +155,7 @@ export async function researchSources(config, { root, output, cwd, connect = ope
         const sync = () => { writes = writes.then(writeCache); return writes; };
         await Promise.all(updates.filter((name) => !report.has(name)).map(async (name) => {
           try {
-            const found = await search(client, name, config, termsFor(config), async () => {
+            const found = await search(client, name, config, termsFor(config), markets, async () => {
               today.attempted.push(name);
               await sync();
             });

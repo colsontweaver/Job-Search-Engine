@@ -1,6 +1,7 @@
 import { parseYearsRequirement } from '../jd-years.mjs';
 import { guardPosting } from '../posting-guard.mjs';
 import { findDuplicateCandidates } from '../precheck-duplicate.mjs';
+import { configuredMarkets, matchesMarkets } from './markets.mjs';
 
 const signals = [
   ['Discovery and scoping', /\b(discovery|requirements gathering|scoping|scope (?:the|a|customer|use cases)|identify use cases)\b/i],
@@ -37,10 +38,15 @@ function basePay(salary, targets) {
   const value = salary.min >= targets.idealBase ? 5
     : salary.min >= targets.exceptionalBase ? 4
       : salary.max >= targets.idealBase ? 3 : salary.max >= targets.exceptionalBase ? 2 : 1;
-  return dimension(value, 'Advertised annual USD salary ' + range + '. Check the location-specific band and pay basis on the posting.');
+  const payReason = value === 5 ? 'The low end meets the target.'
+    : value === 4 ? 'The low end meets the stretch threshold.'
+      : value === 3 ? 'The upper end reaches the target.' : value === 2 ? 'The upper end reaches the stretch threshold.' : 'The range is below the stretch threshold.';
+  return dimension(value, 'Advertised annual USD salary ' + range + '. ' + payReason + ' Confirm the local base pay band.');
 }
 
-export function assess(job, targets, tracker) {
+export function assess(job, targets, tracker, allowed = configuredMarkets(targets.allowedMarkets)) {
+  const marketMatches = matchesMarkets(job, allowed);
+  if (allowed.length && !marketMatches.length) return { excluded: 'Outside the requested locations' };
   const title = normalize(job.title);
   const contains = (term) => (' ' + title + ' ').includes(' ' + normalize(term) + ' ');
   if (targets.excludeTitles.some(contains) || job.employmentType === 'internship') return { excluded: 'Outside target role families' };
@@ -87,6 +93,10 @@ export function assess(job, targets, tracker) {
   const residency = excerpt(text, /\b(?:must (?:live|reside|be based)|eligible states|select (?:U\.S\. )?states|remote within|not available in|cannot hire in|work authori[sz]ation|citizenship|security clearance|visa sponsorship)\b/i);
   const years = text ? parseYearsRequirement(text) : null;
   const experience = years?.status === 'stated' ? years.display : 'Minimum experience could not be established from the posting.';
+  const education = excerpt(text, /\b(?:bachelor(?:'s|’s)?|master(?:'s|’s)?|MBA|Ph\.?D\.?|degree or equivalent)\b/i);
+  const travelConflict = allowed.length ? excerpt(text,
+    /\b(?:travel|on[- ]site engagements?)\b[^.!?]{0,110}\b(?:across|throughout|within|primarily in)\s+(?:Europe|EMEA|APAC|Asia|Latin America)\b/i) : null;
+  const travel = travelConflict || excerpt(text, /\b(?:travel|onsite visits|on-site visits)\b/i);
   const seniorTitle = /\b(senior|staff|principal|director|lead|leadership|head|vice president|vp)\b/.test(title);
   const ampleRequirement = years?.confident && years.status === 'stated' && years.min >= 5;
   const gaps = [
@@ -98,34 +108,46 @@ export function assess(job, targets, tracker) {
     (excerpt(text, /\b(?:fluency in|fluent in|native (?:speaker|level)|bilingual|professional proficiency)\b/i) || /\b(?:spanish|portuguese|japanese|german|french)[ -]speaking\b/i.test(job.title)) && 'Confirm any language requirement before applying.',
     residency && 'Review the posting’s residency, authorization or clearance language.',
     remote && 'Confirm eligibility from the intended state before applying.',
+    education && 'Check whether education is required or accepts equivalent experience.',
+    travelConflict ? 'Confirm the actual travel region. The posting names a region outside the local search area.'
+      : travel && 'Confirm the travel and on-site commitments.',
   ].filter(Boolean);
 
   const fit = ampleRequirement ? 1 : seniorTitle || evidence['Commercial ownership'] || (family === 'Selective' && evidence['Software engineering depth']) || /\bpartner applied ai engineer\b/.test(title) ? 2
     : family === 'Primary' && implementation && (discovery || adoption) ? 5
       : family === 'Primary' || family === 'Adjacent' ? 4 : 3;
-  const coreSignals = [discovery, design, implementation, adoption, partners].filter(Boolean).length;
+  const growthSignals = ['Discovery and scoping', 'Solution design and prototypes', 'Implementation and integration',
+    'Adoption and business outcomes', 'Product or engineering partnership'];
+  const marketSignals = ['AI and automation', 'Solution design and prototypes', 'Implementation and integration', 'Product or engineering partnership'];
+  const growthHits = growthSignals.filter((name) => evidence[name]);
+  const marketHits = marketSignals.filter((name) => evidence[name]);
+  const coreSignals = growthHits.length;
+  const fitReason = ampleRequirement ? 'A stated requirement of at least five years makes this a stretch.'
+    : fit === 2 ? 'The role has a seniority, commercial ownership, or engineering-depth signal to verify.'
+      : fit === 5 ? 'Primary role with implementation and discovery or adoption evidence.'
+        : fit === 4 ? 'The title matches a primary or adjacent role family.' : 'Selective or adjacent responsibilities warrant a closer review.';
   const compensationText = excerpt(text, /\b(?:on[- ]target earnings|ote|base (?:pay|salary|compensation)|compensation range|equity grant|annual bonus)\b/i);
   const dimensionScores = {
-    Growth: dimension(text ? Math.min(5, 1 + coreSignals) : null, coreSignals ? coreSignals + ' of 5 posting signals for responsibility breadth.' : 'No responsibility-breadth signal established.'),
+    Growth: dimension(text ? Math.min(5, 1 + coreSignals) : null, coreSignals ? coreSignals + ' of 5 responsibility signals. ' + growthHits.join(' · ') + '.' : 'No responsibility-breadth signal established.'),
     'Base pay': basePay(job.salary, targets),
-    Marketability: dimension(text ? 1 + [ai, design, implementation, partners].filter(Boolean).length : null, 'Uses posting evidence for AI, solution design, implementation and product/engineering collaboration.'),
-    Fit: dimension(fit, [family || 'Adjacent by responsibilities', experience, ...gaps.slice(0, 3)].join(' · ')),
+    Marketability: dimension(text ? 1 + marketHits.length : null, marketHits.length ? marketHits.length + ' of 4 transferable skill signals. ' + marketHits.join(' · ') + '.' : 'No transferable skill signal established.'),
+    Fit: dimension(fit, fitReason + ' ' + (years?.status === 'stated' ? 'Stated experience: ' + experience + ' years.' : experience)),
     Durability: dimension(null, 'Employer financial and commercial evidence was outside this scan.'),
   };
   const known = Object.entries(dimensionScores).filter(([, value]) => value.value !== null);
   const coverage = known.reduce((total, [name]) => total + weights[name], 0);
   const score = Math.round(known.reduce((total, [name, item]) => total + weights[name] * item.value * 20, 0) / coverage);
-  const locationPreference = preferred ? 6 : considered ? 2 : remote && /\b(?:usa|united states|us remote|remote us)\b/i.test(location) ? 4 : 0;
+  const locationPreference = marketMatches.length ? 6 : preferred ? 6 : considered ? 2 : remote && /\b(?:usa|united states|us remote|remote us)\b/i.test(location) ? 4 : 0;
   const substanceAdjustment = coreSignals >= 3 && implementation && !evidence['Commercial ownership'] ? 4 : 0;
   const priority = score + locationPreference + substanceAdjustment;
   const category = ampleRequirement || fit <= 2 ? 'Stretch'
-    : score >= 78 && coverage >= 70 && fit >= 4 && !duplicates.length ? 'High' : 'Consider';
+    : score >= 78 && coverage >= 70 && fit >= 4 && !duplicates.length && !travelConflict ? 'High' : 'Consider';
   return {
     company: plain(job.company), title: plain(job.title), url: job.url,
     location: location || 'Unknown', workplace: job.workplaceType ?? (remote ? 'Remote per location text' : 'Unknown'),
     locationPreference, substanceAdjustment, priority, score, coverage, category, family: family || 'Adjacent by responsibilities',
     posted: job.postedAt ? new Date(job.postedAt).toISOString().slice(0, 10) : null,
-    experience, residency, compensationText, gaps, evidence, dimensionScores,
+    experience, residency, education, travel, compensationText, gaps, evidence, dimensionScores, marketMatches,
     description: clip(plain(text), 9500), department: plain(job.department), team: plain(job.team),
   };
 }

@@ -128,7 +128,7 @@ async function main() {
   }
   const validated = validateAiReview(raw, context);
   const review = mode === '--render' ? { ...raw, ...validated }
-    : { ...validated, signature: context.signature, model: mode === '--import' ? 'Reviewed import' : model, reviewedAt: new Date().toISOString() };
+    : { ...validated, signature: context.signature, model: mode === '--import' ? 'Reviewed import' : model, shortlistCheckedAt: run.checkedAt, reviewedAt: new Date().toISOString() };
   await mkdir(output, { recursive: true });
   await publish(reviewFile, JSON.stringify(review, null, 2) + '\n');
   const index = join(output, 'ai-shortlist.html');

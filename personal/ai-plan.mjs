@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { guardPosting } from '../posting-guard.mjs';
+import { configuredMarkets } from './markets.mjs';
 
 const tier = { apply: 0, verify: 1, stretch: 2, skip: 3 };
 const sentenceSegmenter = new Intl.Segmenter('en', { granularity: 'sentence' });
@@ -26,6 +27,9 @@ export const reviewSchema = objectSchema({
 });
 
 export function makeReviewContext(run, facts, profile) {
+  const scope = configuredMarkets(profile.career_intelligence.allowedMarkets).map(({ key }) => key).sort().join(',');
+  const savedScope = (run.marketScope ?? []).map(({ key }) => key).sort().join(',');
+  if (scope !== savedScope) throw new Error('Refresh the shortlist for the current locations before running AI review.');
   const roles = facts.roles.map(({ id, role, dates, bullets }) => ({
     id, role: safeText(role, 160), dates: safeText(dates, 50),
     facts: bullets.map(([factId, wording]) => ({ id: factId, sentences: sentences(safeText(wording, 900)) })),
@@ -51,7 +55,7 @@ export function makeReviewContext(run, facts, profile) {
   }));
   if (!jobs.length || !roles.length) throw new Error('A verified shortlist and candidate evidence are required.');
   const signature = createHash('sha256').update(JSON.stringify({
-    checkedAt: run.checkedAt, urls: run.jobs.slice(0, 15).map(({ url }) => url), candidate, jobs,
+    checkedAt: run.checkedAt, urls: run.jobs.slice(0, 15).map(({ url }) => url), candidate, jobs, ...(scope ? { scope } : {}),
   })).digest('hex');
   return { signature, candidate, jobs };
 }

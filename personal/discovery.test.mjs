@@ -52,6 +52,25 @@ const cases = [
 ];
 for (const [name, run] of cases) test(name, run);
 
+test('requested markets require a specific matching work location', () => {
+  const select = (overrides) => assess({ ...job, ...overrides },
+    { ...targets, allowedMarkets: ['florida', 'charlotte', 'charleston'] }, []);
+  const match = (location, market) => assert.deepEqual(select({ location }).marketMatches.map(({ key }) => key), [market]);
+  match('Orlando, Florida, United States', 'florida');
+  match('Remote - FL', 'florida');
+  match('Charlotte, North Carolina', 'charlotte');
+  match('Atlanta, GA; Charleston, SC', 'charleston');
+  for (const location of ['Remote (US)', 'Remote - US (except Florida)', 'Charleston, WV', 'Charlotte', 'Raleigh, NC', 'South Carolina']) {
+    assert.equal(select({ location }).excluded, 'Outside the requested locations', location);
+  }
+  assert.equal(select({ location: 'Remote', description: 'Job location: Charleston, SC\n' + description }).marketMatches[0].key, 'charleston');
+  assert.equal(select({ location: 'Raleigh, NC', description: description + ' The headquarters is in Florida.' }).excluded, 'Outside the requested locations');
+  assert.equal(select({ location: 'Paris, France', country: 'FR', description: 'Office location: Miami, FL' }).excluded, 'Outside the requested locations');
+  const conflicting = select({ description: description + ' Travel for on-site engagements roughly 30–50% of the time across Europe.' });
+  assert.equal(conflicting.category, 'Consider');
+  assert.match(conflicting.travel, /across Europe/);
+});
+
 test('verification distinguishes active, closed, uncertain, and unavailable postings', async () => {
   const basics = check();
   const endings = ['closed', 'uncertain', 'error', 'open'];
@@ -79,5 +98,7 @@ test('rendered posting content stays text and displays source limitations', () =
   assert.match(html, /Published posting/);
   assert.match(html, /Research source coverage/);
   assert.match(html, /Found by Exa/);
+  assert.match(html, /weighted points/);
+  assert.match(html, /evidence coverage/);
   assert.match(html, /Application tracker \(1\)/);
 });

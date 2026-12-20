@@ -4,7 +4,7 @@ This installation uses Career-Ops for public ATS providers, application tracking
 
 ## Daily use
 
-Open **Open Shortlist.cmd** in the parent project folder. The report shows verified postings, source coverage, scoring evidence and a snapshot of the application tracker. **Refresh Shortlist.cmd** refreshes it immediately. Windows Task Scheduler runs **Career Intelligence Daily Discovery** daily at 8 a.m. local time when the account is signed in and the computer is available.
+Open **Open Shortlist.cmd** in the parent project folder. The report shows verified postings, source coverage, scoring evidence and a snapshot of the application tracker. **Refresh Shortlist.cmd** refreshes it immediately. When enabled, the **Career Intelligence Daily Discovery** Windows task runs daily at 8 a.m. local time when the account is signed in and the computer is available.
 
 Run the following commands from the Career-Ops checkout.
 
@@ -23,6 +23,10 @@ Run the following commands from the Career-Ops checkout.
 | Run the local test suite | `node --test personal/discovery.test.mjs personal/research.test.mjs personal/resume-tailoring.test.mjs personal/ai-plan.test.mjs` |
 
 Drafting rechecks each posting and reads its current official job description when available. The generator prioritizes sourced experience bullets and skill groups for that role, selects a supported summary, and preserves employer names, job titles and dates. It writes the PDF, HTML, plain-text résumé and review note to a dated folder. A supplied Word template also produces an editable DOCX using the original layout. The batch produces a browser index. The four available draft families are deployment, product, solutions and strategy. The generator preserves an existing master CV.
+
+## Location and scoring
+
+Set `career_intelligence.allowedMarkets` in the private profile to enforce a geographic shortlist. Supported keys are `florida`, `charlotte`, and `charleston`. The location needs to appear as an eligible work location in the employer posting. Generic nationwide remote listings require an explicit match. The report lists scored dimensions, points earned, evidence coverage and qualification checks. Unknown dimensions remain unscored.
 
 ## AI job review
 
@@ -54,7 +58,7 @@ Set up the desired named MCP servers in Codex. Copy **discovery-sources.example.
 | Source | Use in the shortlist |
 | --- | --- |
 | Ashby, Greenhouse and Lever | Direct employer-board APIs and exact posting verification. |
-| Headcount Labs | Public US remote and coastal-state job searches using the keyless MCP. |
+| Headcount Labs | Public job searches using the keyless MCP, with state filters when geographic targets are set. |
 | Exa | Public search for employer ATS links using the keyless MCP. |
 | TheirStack | Sign in through Codex OAuth. The job search checks the remaining credit balance and requests up to the configured daily cap of five records. |
 | Firecrawl | Use the authenticated MCP if keyless access is unavailable. The daily query runs in the flat-price instant search mode and returns at most eight leads. |

@@ -13,7 +13,8 @@ import { loadTrackerRows } from '../precheck-duplicate.mjs';
 import { withPipelineLock } from '../pipeline-lock.mjs';
 import { getCodeRoot, getDataRoot, getProfilePath, resolveTrackerPath } from '../path-resolver.mjs';
 import { assess } from './ranking.mjs';
-import { renderReport } from './report.mjs';
+import { renderReport, renderPendingAiReport } from './report.mjs';
+import { configuredMarkets } from './markets.mjs';
 import { officialPosting, postingFromBoard, atsHosts } from './official-posting.mjs';
 import { researchSources } from './research-sources.mjs';
 import { publish, readOptionalJson } from './local-file.mjs';
@@ -147,13 +148,14 @@ async function main() {
   const portals = load(await readFile(join(root, 'portals.yml'), 'utf8'));
   const tracker = loadTrackerRows(resolveTrackerPath(root));
   if (!tracker || !targets?.roles || !portals?.companies?.length) throw new Error('Set up the local profile, boards and application tracker first.');
+  const marketScope = configuredMarkets(targets.allowedMarkets);
   await mkdir(output, { recursive: true });
   const enabledBoards = portals.companies.filter((board) => board.enabled !== false);
   if (!enabledBoards.length) throw new Error('Enable at least one official ATS board.');
   const [boards, sources] = await Promise.all([
     inBatches(enabledBoards, 4, readBoard),
     readOptionalJson(join(root, 'config', 'discovery-sources.json'), {})
-      .then((config) => researchSources(config, { root, output, cwd: getCodeRoot() }))
+      .then((config) => researchSources(config, { root, output, cwd: getCodeRoot(), markets: marketScope }))
       .catch(() => [{ name: 'Research settings', leads: [], error: 'Unable to read or update local research configuration.' }]),
   ]);
   const { additions, stats, supplemental } = await hydrateResearch(sources, boards);
@@ -162,6 +164,7 @@ async function main() {
   const seen = new Set();
   const ranked = [];
   let excluded = 0;
+  let locationExcluded = 0;
   for (const job of [...boards.flatMap((board) => board.jobs), ...additions]) {
     if (!job.title || !job.company || !job.url) continue;
     const identity = computeListingFingerprint({ strong: job.listingIdentity });
@@ -171,7 +174,8 @@ async function main() {
       continue;
     }
     keys.forEach((key) => seen.add(key));
-    const result = assess(job, targets, tracker);
+    const result = assess(job, targets, tracker, marketScope);
+    if (result.excluded === 'Outside the requested locations') locationExcluded += 1;
     if (result.excluded === 'Prior application for the same role') excluded += 1;
     if (!result.excluded) ranked.push({ ...result, discoverySources: job.discoverySources ?? [] });
   }
@@ -180,13 +184,17 @@ async function main() {
     source.shortlisted = verified.filter((job) => job.discoverySources.includes(source.name)).length;
   }
   const snapshot = {
-    checkedAt, jobs: verified, excluded, ranked: ranked.length, coverage,
+    checkedAt, jobs: verified, excluded, locationExcluded, marketScope, ranked: ranked.length, coverage,
     boards: boards.map(({ jobs: _jobs, key: _key, ...board }) => board),
     research: stats,
     supplementalBoards: supplemental.map(({ jobs: _jobs, key: _key, ...board }) => board),
   };
   await publish(join(output, 'latest-run.json'), JSON.stringify(snapshot, null, 2) + '\n');
   await publish(join(output, 'shortlist.html'), renderReport({ ...snapshot, tracker }));
+  const aiReview = await readOptionalJson(join(output, 'ai-review.json'), null);
+  if (aiReview?.shortlistCheckedAt !== snapshot.checkedAt) {
+    await publish(join(output, 'ai-shortlist.html'), renderPendingAiReport(snapshot));
+  }
   const failures = snapshot.boards.filter((board) => board.error);
   console.log(JSON.stringify({ ...snapshot, jobs: snapshot.jobs.length }));
   if (failures.length === boards.length && !verified.length) process.exitCode = 2;
