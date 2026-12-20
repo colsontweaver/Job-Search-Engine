@@ -1,0 +1,40 @@
+import { weights } from './ranking.mjs';
+
+const escaped = (value) => String(value ?? '').replace(/[&<>"']/g, (character) => ({
+  '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
+})[character]);
+
+export function renderReport({ checkedAt, boards, jobs, excluded, tracker }) {
+  const issues = boards.filter((board) => board.error || board.partial);
+  const boardStatus = issues.map((board) => '<li>' + escaped(board.name) + ' · ' + escaped(board.error || 'Partial board response') + '</li>').join('');
+  const cards = jobs.map((j, index) => '<article><div class="top"><div><p class="eyebrow">' + escaped(j.company) + ' · #' + (index + 1) +
+    '</p><h2><a href="' + escaped(j.url) + '" rel="noreferrer">' + escaped(j.title) + '</a></h2></div>' +
+    '<span class="tag ' + j.category.toLowerCase() + '">' + j.category + ' · ' + j.score + '/100</span></div>' +
+    '<p class="muted">' + escaped(j.location) + ' · ' + escaped(j.workplace) + ' · ' + escaped(j.family) +
+    (j.posted ? ' · Posted ' + escaped(j.posted) : ' · Posted date unknown') + '</p>' +
+    '<p>' + escaped(j.dimensionScores['Base pay'].evidence) + '</p>' +
+    (j.gaps.length ? '<ul>' + j.gaps.map((gap) => '<li>' + escaped(gap) + '</li>').join('') + '</ul>' : '') +
+    '<details><summary>Scoring and posting evidence</summary>' +
+    '<p class="muted">Weighted evidence coverage ' + j.coverage + '%. Location +' + j.locationPreference + ', role substance +' + j.substanceAdjustment + '.</p>' +
+    '<dl>' + Object.entries(j.dimensionScores).map(([dimension, score]) => '<dt>' + escaped(dimension) + ' (' + weights[dimension] +
+      '%) · ' + (score.value === null ? 'Unknown' : score.value + '/5') + '</dt><dd>' + escaped(score.evidence) + '</dd>').join('') + '</dl>' +
+    '<p>' + escaped(j.experience) + '</p><p>' + escaped(j.verification) + '</p>' +
+    (j.residency ? '<p>' + escaped(j.residency) + '</p>' : '') +
+    (j.compensationText ? '<blockquote><b>Posting compensation wording</b><br>' + escaped(j.compensationText) + '</blockquote>' : '') +
+    Object.entries(j.evidence).map(([name, quote]) => '<blockquote><b>' + escaped(name) + '</b><br>' + escaped(quote) + '</blockquote>').join('') +
+    (j.description ? '<details><summary>Posting excerpt</summary><p>' + escaped(j.description) + '</p></details>' : '') +
+    '</details></article>').join('');
+  const history = tracker.map((row) => '<tr><td>' + escaped(row.company) + '</td><td>' + escaped(row.role) + '</td><td>' +
+    escaped(row.status) + '</td></tr>').join('');
+  return '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">' +
+    '<meta name="referrer" content="no-referrer"><meta http-equiv="Content-Security-Policy" content="default-src \'none\'; style-src \'unsafe-inline\'; base-uri \'none\'; form-action \'none\'">' +
+    '<title>Career Intelligence | Shortlist</title><style>' +
+    ':root{color-scheme:light;font:16px/1.55 system-ui,sans-serif;color:#183033;background:#f3f6f3}body{max-width:920px;margin:auto;padding:28px 18px 72px}header{padding:28px 0 12px}h1{font-size:clamp(2.2rem,6vw,3.8rem);letter-spacing:-.06em;margin:0}h2{font-size:1.24rem;margin:0}p{margin:.7em 0}a{color:#165850;text-underline-offset:.2em}a:hover{color:#091f19}article{background:white;border:1px solid #d8e2dd;border-radius:12px;margin:14px 0;padding:20px}.top{display:flex;justify-content:space-between;gap:12px;align-items:flex-start}.eyebrow{font-size:.81rem;font-weight:700;letter-spacing:.05em;text-transform:uppercase;margin:0 0 3px}.muted{color:#4b605e;font-size:.9rem}.tag{font-size:.8rem;font-weight:700;white-space:nowrap;padding:4px 9px;border-radius:6px;background:#e9eeec}.high{background:#d9efe2}.stretch{background:#f6e9d3}summary{cursor:pointer;font-weight:650;color:#165850}dl{display:grid;grid-template-columns:minmax(120px,1fr) 2fr;gap:7px 12px}dd{margin:0}blockquote{margin:12px 0;padding-left:14px;border-left:2px solid #80a9a0}table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:6px;border-bottom:1px solid #d8e2dd}details{margin-top:12px}ul{padding-left:1.3em}@media(max-width:500px){.top{display:block}.tag{display:inline-block;margin-top:8px}dl{display:block}dd{margin-bottom:8px}}' +
+    '</style></head><body><header><h1>Job shortlist</h1><p class="muted">Checked ' + escaped(checkedAt) + ' · ' + jobs.length +
+    ' shown · ' + boards.length + ' boards checked · ' + excluded + ' prior or duplicate postings suppressed</p>' +
+    '<p>Each role was active in its official ATS at verification time. Scores weight available evidence. Review the posting for eligibility and compensation before applying.</p></header>' +
+    (issues.length ? '<details open><summary>Coverage issues (' + issues.length + ')</summary><ul>' + boardStatus + '</ul></details>' : '') +
+    (cards || '<p>No verified roles met the current filters in this run.</p>') +
+    '<details><summary>Application tracker (' + tracker.length + ')</summary><table><thead><tr><th>Employer</th><th>Role</th><th>Status</th></tr></thead><tbody>' +
+    history + '</tbody></table></details></body></html>';
+}
